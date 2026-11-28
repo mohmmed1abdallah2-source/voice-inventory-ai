@@ -219,13 +219,15 @@ export default function App() {
   const findCatalogMatch = (name, unit) => {
     const normName = normalizeArabicText(name);
     const normUnit = normalizeArabicText(unit);
-    return (
-      catalog.find(
-        (c) =>
-          normalizeArabicText(c.item_name) === normName &&
-          (!normUnit || normalizeArabicText(c.unit) === normUnit)
-      ) || catalog.find((c) => normalizeArabicText(c.item_name) === normName)
+    const sameName = catalog.filter((candidate) =>
+      normalizeArabicText(candidate.item_name) === normName
     );
+    if (normUnit) {
+      return sameName.find((candidate) =>
+        normalizeArabicText(candidate.unit || "حبة") === normUnit
+      ) || null;
+    }
+    return sameName.length === 1 ? sameName[0] : null;
   };
 
   // تحليل الصوت ينشئ مسودة فقط؛ لا يتم تعديل المخزون إلا بعد اعتماد المستخدم.
@@ -308,7 +310,9 @@ export default function App() {
           return;
         }
 
-        const qty = Number(action.counted_qty ?? action.quantity ?? 0);
+        const qty = action.counted_qty === null || action.counted_qty === undefined || action.counted_qty === ""
+          ? null
+          : Number(action.counted_qty ?? action.quantity);
         const purchasePrice = Number(action.purchase_price ?? matchedCatalog?.purchase_price ?? 0);
         const salePrice = Number(action.sale_price ?? matchedCatalog?.sale_price ?? 0);
         const location = String(action.location || "");
@@ -317,7 +321,7 @@ export default function App() {
         if (action.action === "update" && existingIndex !== -1) {
           updated[existingIndex] = {
             ...updated[existingIndex],
-            counted_qty: qty,
+            counted_qty: qty === null ? updated[existingIndex].counted_qty : qty,
             purchase_price: purchasePrice || updated[existingIndex].purchase_price,
             sale_price: salePrice || updated[existingIndex].sale_price,
             expiry_date: expiryDate || updated[existingIndex].expiry_date,
