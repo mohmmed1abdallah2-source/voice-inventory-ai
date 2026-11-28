@@ -74,8 +74,23 @@ function getNameSuggestions(name, knownItems) {
   return [...unique.values()].sort((a, b) => b.similarity - a.similarity).slice(0, 3);
 }
 
-export default function VoiceReview({ actions, onChange, onConfirm, onCancel, knownItems = [] }) {
-  const errors = actions.map(validateAction);
+export default function VoiceReview({ actions, onChange, onConfirm, onCancel, knownItems = [], currentItems = [] }) {
+  const errors = actions.map((action) => {
+    const basicError = validateAction(action);
+    if (basicError) return basicError;
+    if (["update", "delete"].includes(action.action)) {
+      const name = normalizeName(action.item_name);
+      const unit = normalizeName(action.unit);
+      const expiry = normalizeName(action.expiry_date);
+      const exists = currentItems.some((item) =>
+        normalizeName(item.item_name) === name &&
+        (!unit || normalizeName(item.unit) === unit) &&
+        (!expiry || normalizeName(item.expiry_date) === expiry)
+      );
+      if (!exists) return "الصنف غير موجود في الجرد الحالي؛ تحقق من الاسم والوحدة أو غيّر العملية إلى إضافة";
+    }
+    return null;
+  });
   const invalidCount = errors.filter(Boolean).length;
   const actionLabel = (action) => ({
     add: "إضافة",
@@ -103,6 +118,11 @@ export default function VoiceReview({ actions, onChange, onConfirm, onCancel, kn
         <div className="space-y-3">
           {actions.map((action, index) => {
             const suggestions = getNameSuggestions(action.item_name, knownItems);
+            const sameBatchExists = action.action === "add" && currentItems.some((item) =>
+              normalizeName(item.item_name) === normalizeName(action.item_name) &&
+              normalizeName(item.unit) === normalizeName(action.unit) &&
+              normalizeName(item.expiry_date || "") === normalizeName(action.expiry_date || "")
+            );
             return (
             <div key={action.review_id || index} className="bg-white border border-amber-200 rounded-xl p-3">
               <div className="flex items-center justify-between gap-2 mb-3">
@@ -150,6 +170,7 @@ export default function VoiceReview({ actions, onChange, onConfirm, onCancel, kn
                   </div>
                 </>
               )}
+              {sameBatchExists && <p className="mt-2 text-xs text-blue-700">يوجد صنف مطابق بنفس الوحدة وتاريخ الصلاحية؛ ستُضاف الكمية إلى رصيده الحالي.</p>}
               {errors[index] && <p className="mt-2 text-xs font-bold text-rose-700">{errors[index]}</p>}
             </div>
           );
