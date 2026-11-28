@@ -429,6 +429,7 @@ export default function App() {
           onConfirm={handleConfirmReview}
           onCancel={() => setPendingActions([])}
           knownItems={[...catalog, ...items]}
+          currentItems={items}
         />
       )}
       <InventoryTable
