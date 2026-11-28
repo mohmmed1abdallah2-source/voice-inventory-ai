@@ -124,6 +124,29 @@ export default function InventoryTable({ items, onUpdateItem, onDeleteItem }) {
                   {(qty * sPrice).toLocaleString()}
                 </span>
               </div>
+
+              <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-slate-600">
+                <label className="flex items-center gap-1">
+                  <span>الموقع:</span>
+                  <input
+                    type="text"
+                    value={item.location || ""}
+                    placeholder="الرف / الثلاجة"
+                    onChange={(e) => onUpdateItem(item.id, { location: e.target.value })}
+                    className="w-28 border border-slate-200 bg-slate-50 rounded px-1.5 py-0.5 text-center"
+                  />
+                </label>
+                <label className="flex items-center gap-1">
+                  <span>الحالة / ملاحظات:</span>
+                  <input
+                    type="text"
+                    value={item.condition_notes || ""}
+                    placeholder="سليم / تالف / قريب الانتهاء"
+                    onChange={(e) => onUpdateItem(item.id, { condition_notes: e.target.value })}
+                    className="w-40 border border-slate-200 bg-slate-50 rounded px-1.5 py-0.5 text-center"
+                  />
+                </label>
+              </div>
             </div>
 
             {/* الكمية المجرودة */}
