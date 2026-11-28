@@ -318,8 +318,10 @@ export default function App() {
         const qty = action.counted_qty === null || action.counted_qty === undefined || action.counted_qty === ""
           ? null
           : Number(action.counted_qty ?? action.quantity);
-        const purchasePrice = Number(action.purchase_price ?? matchedCatalog?.purchase_price ?? 0);
-        const salePrice = Number(action.sale_price ?? matchedCatalog?.sale_price ?? 0);
+        const purchasePriceProvided = action.purchase_price !== null && action.purchase_price !== undefined && action.purchase_price !== "";
+        const salePriceProvided = action.sale_price !== null && action.sale_price !== undefined && action.sale_price !== "";
+        const purchasePrice = purchasePriceProvided ? Number(action.purchase_price) : null;
+        const salePrice = salePriceProvided ? Number(action.sale_price) : null;
         const location = String(action.location || "");
         const conditionNotes = String(action.condition_notes || "");
 
@@ -327,8 +329,8 @@ export default function App() {
           updated[existingIndex] = {
             ...updated[existingIndex],
             counted_qty: qty === null ? updated[existingIndex].counted_qty : qty,
-            purchase_price: purchasePrice || updated[existingIndex].purchase_price,
-            sale_price: salePrice || updated[existingIndex].sale_price,
+            purchase_price: purchasePrice === null ? updated[existingIndex].purchase_price : purchasePrice,
+            sale_price: salePrice === null ? updated[existingIndex].sale_price : salePrice,
             expiry_date: expiryDate || updated[existingIndex].expiry_date,
             location: location || updated[existingIndex].location || "",
             condition_notes: conditionNotes || updated[existingIndex].condition_notes || "",
@@ -340,8 +342,8 @@ export default function App() {
             updated[existingIndex] = {
               ...existingItem,
               counted_qty: Number(existingItem.counted_qty || 0) + qty,
-              purchase_price: purchasePrice || existingItem.purchase_price,
-              sale_price: salePrice || existingItem.sale_price,
+              purchase_price: purchasePrice ?? existingItem.purchase_price,
+              sale_price: salePrice ?? existingItem.sale_price,
               location: location || existingItem.location || "",
               condition_notes: conditionNotes || existingItem.condition_notes || "",
               updated_at: new Date().toISOString(),
@@ -352,8 +354,8 @@ export default function App() {
               item_name: resolvedName,
               unit: resolvedUnit,
               counted_qty: qty,
-              purchase_price: purchasePrice,
-              sale_price: salePrice,
+              purchase_price: purchasePrice ?? Number(matchedCatalog?.purchase_price || 0),
+              sale_price: salePrice ?? Number(matchedCatalog?.sale_price || 0),
               expiry_date: expiryDate,
               location,
               condition_notes: conditionNotes,
