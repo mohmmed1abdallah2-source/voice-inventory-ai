@@ -8,8 +8,13 @@ export default function VoiceControl({ onCommandSubmit, isProcessing }) {
   const [manualText, setManualText] = useState("");
 
   const recognitionRef = useRef(null);
-  const userStoppedRef = useRef(true);
+  const isRecordingRef = useRef(false);
   const fullBufferRef = useRef("");
+  const onSubmitRef = useRef(onCommandSubmit);
+
+  useEffect(() => {
+    onSubmitRef.current = onCommandSubmit;
+  }, [onCommandSubmit]);
 
   useEffect(() => {
     const SpeechRecognition =
@@ -19,7 +24,7 @@ export default function VoiceControl({ onCommandSubmit, isProcessing }) {
     const recognition = new SpeechRecognition();
     recognition.lang = "ar-SA";
     recognition.interimResults = true;
-    recognition.continuous = true; // استمرار الاستماع دون توقف تلقائي
+    recognition.continuous = false;
 
     recognition.onresult = (event) => {
       let currentInterim = "";
@@ -28,26 +33,33 @@ export default function VoiceControl({ onCommandSubmit, isProcessing }) {
         if (event.results[i].isFinal) {
           fullBufferRef.current = `${fullBufferRef.current} ${piece}`.trim();
           setAccumulatedText(fullBufferRef.current);
+          setInterimText("");
         } else {
           currentInterim += piece;
         }
       }
-      setInterimText(currentInterim);
+      if (currentInterim) {
+        setInterimText(currentInterim);
+      }
     };
 
     recognition.onend = () => {
-      // في أندرويد Chrome قد يتوقف المتصفح تلقائياً بعد صمت طويل؛
-      // نعيد تشغيله فوراً طالما لم يضغط المستخدم زر الإيقاف بنفسه
-      if (!userStoppedRef.current) {
-        try {
-          recognition.start();
-        } catch (e) {}
+      if (isRecordingRef.current) {
+        setTimeout(() => {
+          if (isRecordingRef.current) {
+            try {
+              recognition.start();
+            } catch (error) {
+              // قد يكون التعرف ما زال في طور الإغلاق؛ ستتم المحاولة عند onend التالي.
+            }
+          }
+        }, 120);
       } else {
         setIsListening(false);
         setInterimText("");
         const finalPayload = fullBufferRef.current.trim();
         if (finalPayload) {
-          onCommandSubmit(finalPayload);
+          onSubmitRef.current(finalPayload);
           fullBufferRef.current = "";
           setAccumulatedText("");
         }
@@ -55,85 +67,96 @@ export default function VoiceControl({ onCommandSubmit, isProcessing }) {
     };
 
     recognition.onerror = (event) => {
-      // تجاهل خطأ الصمت المؤقت (no-speech) ليواصل الاستماع حتى يوقفه المستخدم
-      if (event.error === "no-speech") return;
-      userStoppedRef.current = true;
-      setIsListening(false);
+      if (event.error === "no-speech" || event.error === "aborted") {
+        return;
+      }
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        isRecordingRef.current = false;
+        setIsListening(false);
+        alert("يرجى السماح للمتصفح باستخدام الميكروفون من إعدادات الموقع.");
+      }
     };
 
     recognitionRef.current = recognition;
 
     return () => {
-      userStoppedRef.current = true;
+      isRecordingRef.current = false;
       try {
-        recognition.stop();
-      } catch (e) {}
+        recognition.abort();
+      } catch (error) {}
     };
-  }, [onCommandSubmit]);
+  }, []);
 
-  const handleToggleMic = () => {
+  const handleToggleMic = (event) => {
+    if (event) event.preventDefault();
     const recognition = recognitionRef.current;
     if (!recognition) {
       alert("متصفحك لا يدعم التعرف الصوتي، استخدم Google Chrome أو الإدخال النصي.");
       return;
     }
 
-    if (isListening) {
-      // المستخدم أوقف التسجيل -> أرسل النص المتراكم للتحليل والرد
-      userStoppedRef.current = true;
-      recognition.stop();
+    if (isRecordingRef.current) {
+      isRecordingRef.current = false;
+      setIsListening(false);
+      try {
+        recognition.stop();
+      } catch (error) {}
     } else {
-      // المستخدم بدأ التسجيل -> صفّر المخزن المؤقت وابدأ الاستماع المفتوح
       fullBufferRef.current = "";
       setAccumulatedText("");
       setInterimText("");
-      userStoppedRef.current = false;
+      isRecordingRef.current = true;
+      setIsListening(true);
       try {
         recognition.start();
-        setIsListening(true);
-      } catch (e) {}
+      } catch (error) {
+        isRecordingRef.current = false;
+        setIsListening(false);
+        alert("تعذر بدء التسجيل. حاول مرة أخرى وتأكد من صلاحية الميكروفون.");
+      }
     }
   };
 
-  const handleCancelRecording = () => {
-    userStoppedRef.current = true;
+  const handleCancelRecording = (event) => {
+    if (event) event.preventDefault();
+    isRecordingRef.current = false;
     fullBufferRef.current = "";
     setAccumulatedText("");
     setInterimText("");
     setIsListening(false);
     try {
-      recognitionRef.current?.stop();
-    } catch (e) {}
+      recognitionRef.current?.abort();
+    } catch (error) {}
   };
 
-  const handleManualSubmit = (e) => {
-    e.preventDefault();
+  const handleManualSubmit = (event) => {
+    event.preventDefault();
     if (!manualText.trim()) return;
-    onCommandSubmit(manualText.trim());
+    onSubmitRef.current(manualText.trim());
     setManualText("");
   };
 
   const liveDisplay = `${accumulatedText} ${interimText}`.trim();
 
   return (
-    <div className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 shadow-lg p-3 z-20">
+    <div className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 shadow-lg p-3 z-20 select-none">
       <div className="max-w-4xl mx-auto">
-        {/* شريط عرض الكلام المتراكم أثناء التحدث */}
-        <div className="min-h-[34px] mb-2 px-3 py-1.5 bg-slate-100 rounded-xl text-xs text-slate-700 flex items-center justify-between gap-2">
+        <div className="min-h-[36px] mb-2 px-3 py-1.5 bg-slate-100 rounded-xl text-xs text-slate-700 flex items-center justify-between gap-2">
           <span className="leading-relaxed break-words flex-1">
             {isProcessing
               ? "جاري تحليل كل ما قلته وتسجيل الأصناف..."
               : liveDisplay ||
                 (isListening
-                  ? "🎙️ الميكروفون مفتوح... تحدث براحتك واضغط زر الإيقاف الأحمر عند الانتهاء"
-                  : "اضغط زر الميكروفون الأزرق لبدء التحدث")}
+                  ? "🎙️ جاري الاستماع... تحدث براحتك واضغط إيقاف عند الانتهاء"
+                  : "اضغط (ابدأ) لفتح الميكروفون")}
           </span>
 
           {isListening && (
             <button
+              type="button"
               onClick={handleCancelRecording}
-              className="text-rose-600 hover:bg-rose-100 p-1 rounded-lg shrink-0"
-              title="إلغاء التسجيل الحالي"
+              className="text-rose-600 hover:bg-rose-100 p-1.5 rounded-lg shrink-0"
+              title="إلغاء التسجيل"
             >
               <Trash className="w-4 h-4" />
             </button>
@@ -141,14 +164,13 @@ export default function VoiceControl({ onCommandSubmit, isProcessing }) {
         </div>
 
         <div className="flex items-center gap-3">
-          {/* إدخال نصي بديل */}
           <form onSubmit={handleManualSubmit} className="flex-1 flex gap-1.5">
             <input
               type="text"
               value={manualText}
-              onChange={(e) => setManualText(e.target.value)}
+              onChange={(event) => setManualText(event.target.value)}
               placeholder="أو اكتب الأصناف هنا..."
-              className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500"
+              className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500 select-text"
             />
             <button
               type="submit"
@@ -159,13 +181,13 @@ export default function VoiceControl({ onCommandSubmit, isProcessing }) {
             </button>
           </form>
 
-          {/* زر بدء / إيقاف التسجيل */}
           <button
+            type="button"
             onClick={handleToggleMic}
             disabled={isProcessing}
-            className={`h-14 px-5 rounded-full flex items-center justify-center gap-2 text-white font-bold shadow-md transition-all shrink-0 ${
+            className={`h-14 px-5 rounded-full flex items-center justify-center gap-2 text-white font-bold shadow-md transition-all shrink-0 touch-manipulation ${
               isListening
-                ? "bg-rose-600 ring-4 ring-rose-200 animate-pulse"
+                ? "bg-rose-600 ring-4 ring-rose-200"
                 : "bg-blue-600 hover:bg-blue-700"
             }`}
           >
