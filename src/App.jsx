@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import HeaderStats from "./components/HeaderStats";
 import InventoryTable from "./components/InventoryTable";
 import VoiceControl from "./components/VoiceControl";
+import VoiceReview from "./components/VoiceReview";
 import { parseVoiceCommand } from "./services/geminiService";
 import { parseCatalogFile } from "./services/catalogService";
 import {
@@ -46,6 +47,7 @@ export default function App() {
   const [scopeContext, setScopeContext] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [pendingActions, setPendingActions] = useState([]);
 
   // ترحيل البيانات من مفاتيح localStorage القديمة دون فقدها.
   async function loadWithLegacyKey(newKey, legacyKey, fallback) {
@@ -226,140 +228,137 @@ export default function App() {
     );
   };
 
+  // تحليل الصوت ينشئ مسودة فقط؛ لا يتم تعديل المخزون إلا بعد اعتماد المستخدم.
   const handleCommandSubmit = useCallback(
     async (spokenText) => {
+      if (pendingActions.length) {
+        alert("اعتمد المسودة الحالية أو ألغها قبل إدخال أصناف جديدة.");
+        return;
+      }
       setIsProcessing(true);
       try {
-        const actions = await parseVoiceCommand(
-          spokenText,
-          apiKey,
-          catalog,
-          scopeContext,
-          items
-        );
-
-        // جهّز الأصناف المسعّرة خارج محدث الحالة لتجنب الآثار الجانبية داخل setItems.
-        const newlyPriced = actions
-          .filter((action) => action.action === "add" || action.action === "update")
-          .map((action) => {
-            const matched = findCatalogMatch(action.item_name, action.unit);
-            const itemName = matched
-              ? matched.item_name
-              : String(action.item_name || "").trim();
-            const unit = String(action.unit || matched?.unit || "حبة").trim();
-            const purchasePrice =
-              Number(action.purchase_price) > 0
-                ? Number(action.purchase_price)
-                : Number(matched?.purchase_price || 0);
-            const salePrice =
-              Number(action.sale_price) > 0
-                ? Number(action.sale_price)
-                : Number(matched?.sale_price || 0);
-            return {
-              item_name: itemName,
-              unit,
-              purchase_price: purchasePrice,
-              sale_price: salePrice,
-              expiry_date:
-                String(action.expiry_date || "").trim() || matched?.expiry_date || "",
-            };
-          })
-          .filter((entry) => entry.item_name &&
-            (entry.purchase_price > 0 || entry.sale_price > 0));
-
-        if (newlyPriced.length > 0) {
-          upsertPricedItemsToCatalog(newlyPriced);
+        const actions = await parseVoiceCommand(spokenText, apiKey, catalog, scopeContext, items);
+        if (!actions.length) {
+          throw new Error("لم أتعرف على صنف صالح. أعد ذكر اسم الصنف والكمية بوضوح.");
         }
-
-        setItems((prevItems) => {
-          let updated = [...prevItems];
-
-          actions.forEach((act) => {
-            if (act.action === "delete_last") {
-              updated.shift();
-              return;
-            }
-
-            const matchedCatalog = findCatalogMatch(act.item_name, act.unit);
-            const resolvedName = matchedCatalog
-              ? matchedCatalog.item_name
-              : String(act.item_name || "").trim();
-            const resolvedUnit = String(act.unit || matchedCatalog?.unit || "حبة").trim();
-            const qty = Number(act.counted_qty ?? act.quantity ?? 0);
-            const pPrice =
-              Number(act.purchase_price) > 0
-                ? Number(act.purchase_price)
-                : Number(matchedCatalog?.purchase_price || 0);
-            const sPrice =
-              Number(act.sale_price) > 0
-                ? Number(act.sale_price)
-                : Number(matchedCatalog?.sale_price || 0);
-            const expiryDate =
-              String(act.expiry_date || "").trim() || matchedCatalog?.expiry_date || "";
-
-            const normResolvedName = normalizeArabicText(resolvedName);
-            const normResolvedUnit = normalizeArabicText(resolvedUnit);
-
-            // المطابقة بالتطبيع تمنع تكرار الاسم بسبب اختلافات الكتابة العربية الشائعة.
-            const existingIndex = updated.findIndex(
-              (item) =>
-                normalizeArabicText(item.item_name) === normResolvedName &&
-                normalizeArabicText(item.unit) === normResolvedUnit
-            );
-
-            if (act.action === "delete" && existingIndex !== -1) {
-              updated.splice(existingIndex, 1);
-            } else if (act.action === "update" && existingIndex !== -1) {
-              updated[existingIndex] = {
-                ...updated[existingIndex],
-                counted_qty: qty,
-                purchase_price: pPrice || updated[existingIndex].purchase_price,
-                sale_price: sPrice || updated[existingIndex].sale_price,
-                expiry_date: expiryDate || updated[existingIndex].expiry_date,
-                updated_at: new Date().toISOString(),
-              };
-            } else if (act.action === "add") {
-              if (existingIndex !== -1) {
-                const existingItem = updated[existingIndex];
-                const mergedItem = {
-                  ...existingItem,
-                  counted_qty: Number(existingItem.counted_qty || 0) + qty,
-                  purchase_price: pPrice || existingItem.purchase_price,
-                  sale_price: sPrice || existingItem.sale_price,
-                  expiry_date: expiryDate || existingItem.expiry_date,
-                  updated_at: new Date().toISOString(),
-                };
-                updated.splice(existingIndex, 1);
-                updated.unshift(mergedItem);
-              } else if (normResolvedName) {
-                updated.unshift({
-                  id: crypto.randomUUID(),
-                  item_name: resolvedName,
-                  unit: resolvedUnit,
-                  counted_qty: qty,
-                  purchase_price: pPrice,
-                  sale_price: sPrice,
-                  expiry_date: expiryDate,
-                  updated_at: new Date().toISOString(),
-                });
-              }
-            }
-          });
-
-          return updated;
-        });
-
-        if (actions.length > 0) {
-          speakConfirmation(`تم تسجيل ${actions.length} صنف`);
-        }
+        const drafts = actions.map((action, index) => ({
+          ...action,
+          review_id: `${Date.now()}-${index}`,
+        }));
+        setPendingActions(drafts);
+        speakConfirmation("تم تحليل الكلام. راجع بيانات الأصناف قبل اعتماد الحفظ.");
       } catch (error) {
         alert(error.message);
       } finally {
         setIsProcessing(false);
       }
     },
-    [apiKey, catalog, scopeContext, items, upsertPricedItemsToCatalog]
+    [apiKey, catalog, scopeContext, items, pendingActions]
   );
+
+  const handleConfirmReview = () => {
+    if (!pendingActions.length) return;
+    const actions = pendingActions;
+    const pricedEntries = actions
+      .filter((action) => ["add", "update"].includes(action.action))
+      .map((action) => {
+        const matched = findCatalogMatch(action.item_name, action.unit);
+        return {
+          item_name: matched?.item_name || String(action.item_name || "").trim(),
+          unit: String(action.unit || matched?.unit || "").trim(),
+          purchase_price: Number(action.purchase_price ?? matched?.purchase_price ?? 0),
+          sale_price: Number(action.sale_price ?? matched?.sale_price ?? 0),
+          expiry_date: String(action.expiry_date || ""),
+        };
+      })
+      .filter((entry) => entry.item_name &&
+        (entry.purchase_price > 0 || entry.sale_price > 0));
+    if (pricedEntries.length) upsertPricedItemsToCatalog(pricedEntries);
+
+    setItems((previousItems) => {
+      let updated = [...previousItems];
+      actions.forEach((action) => {
+        if (action.action === "delete_last") {
+          updated.shift();
+          return;
+        }
+        const matchedCatalog = findCatalogMatch(action.item_name, action.unit);
+        const resolvedName = matchedCatalog?.item_name || String(action.item_name || "").trim();
+        const resolvedUnit = String(action.unit || matchedCatalog?.unit || "").trim();
+        const expiryDate = String(action.expiry_date || "").trim();
+        const normalizedName = normalizeArabicText(resolvedName);
+        const normalizedUnit = normalizeArabicText(resolvedUnit);
+        const normalizedExpiry = normalizeArabicText(expiryDate);
+
+        // الإضافة لا تدمج دفعة مجهولة الصلاحية مع دفعة لها تاريخ معروف.
+        const existingIndex = updated.findIndex((item) => {
+          const sameProduct =
+            normalizeArabicText(item.item_name) === normalizedName &&
+            normalizeArabicText(item.unit) === normalizedUnit;
+          if (!sameProduct) return false;
+          if (action.action === "add") {
+            return normalizeArabicText(item.expiry_date || "") === normalizedExpiry;
+          }
+          return !expiryDate ||
+            normalizeArabicText(item.expiry_date || "") === normalizedExpiry;
+        });
+
+        if (action.action === "delete" && existingIndex !== -1) {
+          updated.splice(existingIndex, 1);
+          return;
+        }
+
+        const qty = Number(action.counted_qty ?? action.quantity ?? 0);
+        const purchasePrice = Number(action.purchase_price ?? matchedCatalog?.purchase_price ?? 0);
+        const salePrice = Number(action.sale_price ?? matchedCatalog?.sale_price ?? 0);
+        const location = String(action.location || "");
+        const conditionNotes = String(action.condition_notes || "");
+
+        if (action.action === "update" && existingIndex !== -1) {
+          updated[existingIndex] = {
+            ...updated[existingIndex],
+            counted_qty: qty,
+            purchase_price: purchasePrice || updated[existingIndex].purchase_price,
+            sale_price: salePrice || updated[existingIndex].sale_price,
+            expiry_date: expiryDate || updated[existingIndex].expiry_date,
+            location: location || updated[existingIndex].location || "",
+            condition_notes: conditionNotes || updated[existingIndex].condition_notes || "",
+            updated_at: new Date().toISOString(),
+          };
+        } else if (action.action === "add" && resolvedName) {
+          if (existingIndex !== -1) {
+            const existingItem = updated[existingIndex];
+            updated[existingIndex] = {
+              ...existingItem,
+              counted_qty: Number(existingItem.counted_qty || 0) + qty,
+              purchase_price: purchasePrice || existingItem.purchase_price,
+              sale_price: salePrice || existingItem.sale_price,
+              location: location || existingItem.location || "",
+              condition_notes: conditionNotes || existingItem.condition_notes || "",
+              updated_at: new Date().toISOString(),
+            };
+          } else {
+            updated.unshift({
+              id: crypto.randomUUID(),
+              item_name: resolvedName,
+              unit: resolvedUnit,
+              counted_qty: qty,
+              purchase_price: purchasePrice,
+              sale_price: salePrice,
+              expiry_date: expiryDate,
+              location,
+              condition_notes: conditionNotes,
+              updated_at: new Date().toISOString(),
+            });
+          }
+        }
+      });
+      return updated;
+    });
+
+    setPendingActions([]);
+    speakConfirmation(`تم اعتماد ${actions.length} عملية وحفظها في الجرد`);
+  };
 
   const handleUpdateItem = (id, changes) => {
     const currentItem = items.find((item) => item.id === id);
@@ -414,12 +413,20 @@ export default function App() {
         apiKey={apiKey}
         onSaveApiKey={handleSaveApiKey}
       />
+      {pendingActions.length > 0 && (
+        <VoiceReview
+          actions={pendingActions}
+          onChange={setPendingActions}
+          onConfirm={handleConfirmReview}
+          onCancel={() => setPendingActions([])}
+        />
+      )}
       <InventoryTable
         items={items}
         onUpdateItem={handleUpdateItem}
         onDeleteItem={handleDeleteItem}
       />
-      <VoiceControl onCommandSubmit={handleCommandSubmit} isProcessing={isProcessing} />
+      <VoiceControl onCommandSubmit={handleCommandSubmit} isProcessing={isProcessing || pendingActions.length > 0} />
     </div>
   );
 }
