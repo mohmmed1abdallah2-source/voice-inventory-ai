@@ -140,6 +140,7 @@ export default function InventoryTable({ items, onUpdateItem, onDeleteItem }) {
                   <span>الحالة / ملاحظات:</span>
                   <input
                     type="text"
+                    list="inventory-condition-options"
                     value={item.condition_notes || ""}
                     placeholder="سليم / تالف / قريب الانتهاء"
                     onChange={(e) => onUpdateItem(item.id, { condition_notes: e.target.value })}
@@ -194,6 +195,14 @@ export default function InventoryTable({ items, onUpdateItem, onDeleteItem }) {
           </div>
         );
       })}
+
+      <datalist id="inventory-condition-options">
+        <option value="سليم" />
+        <option value="تالف" />
+        <option value="قريب الانتهاء" />
+        <option value="منتهي الصلاحية" />
+        <option value="موقوف" />
+      </datalist>
 
       {/* نهاية الجرد: جملة الشراء وجملة البيع */}
       <div className="bg-slate-900 text-white rounded-2xl p-4 mt-4 shadow-md">
