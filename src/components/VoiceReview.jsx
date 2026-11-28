@@ -82,12 +82,13 @@ export default function VoiceReview({ actions, onChange, onConfirm, onCancel, kn
       const name = normalizeName(action.item_name);
       const unit = normalizeName(action.unit);
       const expiry = normalizeName(action.expiry_date);
-      const exists = currentItems.some((item) =>
+      const matches = currentItems.filter((item) =>
         normalizeName(item.item_name) === name &&
         (!unit || normalizeName(item.unit) === unit) &&
         (!expiry || normalizeName(item.expiry_date) === expiry)
       );
-      if (!exists) return "الصنف غير موجود في الجرد الحالي؛ تحقق من الاسم والوحدة أو غيّر العملية إلى إضافة";
+      if (!matches.length) return "الصنف غير موجود في الجرد الحالي؛ ألغِ المسودة وأعد إدخاله كصنف جديد أو صحح الاسم";
+      if (!expiry && matches.length > 1) return "يوجد أكثر من دفعة لهذا الصنف؛ حدّد تاريخ الصلاحية حتى لا تعدّل أو تحذف الدفعة الخطأ";
     }
     return null;
   });
@@ -132,7 +133,26 @@ export default function VoiceReview({ actions, onChange, onConfirm, onCancel, kn
               {action.action === "delete_last" ? (
                 <p className="text-sm text-rose-700">سيتم حذف آخر صنف مسجل عند الاعتماد.</p>
               ) : action.action === "delete" ? (
-                <p className="font-bold text-rose-700">سيتم حذف: {action.item_name || "صنف غير محدد"}</p>
+                <div className="space-y-2">
+                  <p className="font-bold text-rose-700">سيتم حذف هذا الصنف بعد التأكيد:</p>
+                  <label className="text-xs text-slate-600 flex flex-col gap-1">
+                    اسم الصنف
+                    <input value={action.item_name || ""} onChange={(e) => update(index, { item_name: e.target.value })} className="border rounded-lg px-2.5 py-2 text-sm bg-white" />
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="text-xs text-slate-600 flex flex-col gap-1">
+                      الوحدة
+                      <select value={action.unit || ""} onChange={(e) => update(index, { unit: e.target.value })} className="border rounded-lg px-2.5 py-2 text-sm bg-white">
+                        <option value="">اختر الوحدة</option>
+                        {UNITS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                      </select>
+                    </label>
+                    <label className="text-xs text-slate-600 flex flex-col gap-1">
+                      تاريخ الصلاحية (عند تعدد الدفعات)
+                      <input value={action.expiry_date || ""} onChange={(e) => update(index, { expiry_date: e.target.value })} placeholder="YYYY-MM أو YYYY-MM-DD" className="border rounded-lg px-2.5 py-2 text-sm bg-white" />
+                    </label>
+                  </div>
+                </div>
               ) : (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
