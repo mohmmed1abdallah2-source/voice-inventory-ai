@@ -1,48 +1,93 @@
 const MODELS_FALLBACK_ORDER = [
   "gemini-3.8-flash",
-  "gemini-3.8-flash-lite",
+  "gemini-3.5-flash-lite",
 ];
+
+const REQUEST_TIMEOUT_MS = 30000;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function callGeminiModel(modelName, spokenText, apiKey, systemInstruction) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ parts: [{ text: spokenText }] }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.1,
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
       },
-    }),
-  });
+      signal: controller.signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: [{ parts: [{ text: spokenText }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: 0.1,
+          thinkingConfig: { thinkingLevel: "low" },
+        },
+      }),
+    });
 
-  if (!response.ok) {
-    let errMsg = `فشل الاتصال بالنموذج (${response.status})`;
-    try {
-      const err = await response.json();
-      errMsg = err.error?.message || errMsg;
-    } catch (_) {}
+    if (!response.ok) {
+      let errMsg = `فشل الاتصال بالنموذج (${response.status})`;
+      try {
+        const err = await response.json();
+        errMsg = err.error?.message || errMsg;
+      } catch (_) {}
 
-    const isOverloaded =
-      response.status === 429 ||
-      response.status === 503 ||
-      /high demand|overloaded|unavailable|quota|rate/i.test(errMsg);
+      const isOverloaded =
+        response.status === 429 ||
+        response.status === 500 ||
+        response.status === 502 ||
+        response.status === 503 ||
+        response.status === 504 ||
+        /high demand|overloaded|unavailable|quota|rate/i.test(errMsg);
 
-    const error = new Error(errMsg);
-    error.isOverloaded = isOverloaded;
+      const error = new Error(errMsg);
+      error.isOverloaded = isOverloaded;
+      throw error;
+    }
+
+    const data = await response.json();
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) {
+      const reason = data.promptFeedback?.blockReason;
+      throw new Error(
+        reason
+          ? `تم رفض الطلب بواسطة إعدادات الأمان: ${reason}`
+          : "وصل رد فارغ من Gemini. حاول إرسال الأمر مرة أخرى."
+      );
+    }
+
+    const parsed = JSON.parse(rawText);
+    if (!Array.isArray(parsed)) {
+      throw new Error("استجابة Gemini ليست قائمة JSON صالحة.");
+    }
+    return parsed;
+  } catch (error) {
+    if (error.name === "AbortError") {
+      const timeoutError = new Error(
+        "استغرق اتصال Gemini أكثر من 30 ثانية. تحقق من الإنترنت ثم أعد المحاولة."
+      );
+      timeoutError.isOverloaded = true;
+      throw timeoutError;
+    }
+    if (error instanceof TypeError) {
+      const networkError = new Error(
+        "تعذر الاتصال بخوادم Gemini. تحقق من اتصال الإنترنت وإعدادات الشبكة."
+      );
+      networkError.isOverloaded = true;
+      throw networkError;
+    }
     throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  const data = await response.json();
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-  return JSON.parse(rawText);
 }
 
 export async function parseVoiceCommand(
@@ -107,7 +152,6 @@ ${catalogPreview || "لا توجد قائمة مرجعية سابقة"}
   let lastError = null;
 
   for (const modelName of MODELS_FALLBACK_ORDER) {
-    // نحاول مرتين لكل نموذج عند وجود ضغط مؤقت
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         return await callGeminiModel(
@@ -119,10 +163,9 @@ ${catalogPreview || "لا توجد قائمة مرجعية سابقة"}
       } catch (err) {
         lastError = err;
         if (err.isOverloaded) {
-          await sleep(attempt * 1200);
+          if (attempt < 2) await sleep(attempt * 1000);
           continue;
         }
-        // إذا كان الخطأ ليس ضغطاً (مثل مفتاح خاطئ)، أوقفه مباشرة
         throw err;
       }
     }
@@ -130,6 +173,6 @@ ${catalogPreview || "لا توجد قائمة مرجعية سابقة"}
 
   throw (
     lastError ||
-    new Error("الخوادم مضغوطة مؤقتاً، أعد المحاولة بعد ثوانٍ.")
+    new Error("تعذر إكمال الطلب حالياً. تحقق من الإنترنت ومفتاح Gemini ثم أعد المحاولة.")
   );
 }
