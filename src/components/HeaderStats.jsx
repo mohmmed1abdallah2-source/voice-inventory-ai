@@ -13,6 +13,7 @@ import { exportToExcel, exportToCSV, exportToJSON } from "../services/exportServ
 
 export default function HeaderStats({
   items,
+  catalog,
   scopeContext,
   onScopeContextChange,
   catalogCount,
@@ -113,17 +114,26 @@ export default function HeaderStats({
         </div>
 
         {catalogCount > 0 && (
-          <div className="mb-2.5 px-3 py-1.5 bg-indigo-50/70 border border-indigo-100 rounded-xl flex items-center justify-between text-xs text-indigo-800">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Database className="w-3.5 h-3.5" />
-              الأصناف المسعّرة المحفوظة: <strong>{catalogCount}</strong> صنف
+          <div className="mb-2.5 px-3 py-1.5 bg-indigo-50/70 border border-indigo-100 rounded-xl flex items-center justify-between gap-2 text-xs text-indigo-800">
+            <span className="flex items-center gap-1.5 font-medium truncate">
+              <Database className="w-3.5 h-3.5 shrink-0" />
+              بنك الأصناف المسعّرة: <strong>{catalogCount}</strong> صنف
             </span>
-            <button
-              onClick={onClearCatalog}
-              className="text-indigo-600 hover:underline font-bold"
-            >
-              مسح الكتالوج
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => exportToJSON(catalog, "", "بنك_الأصناف_المسعرة")}
+                className="text-emerald-700 hover:underline font-bold"
+              >
+                تصدير JSON
+              </button>
+              <span className="text-indigo-300">|</span>
+              <button
+                onClick={onClearCatalog}
+                className="text-rose-600 hover:underline font-bold"
+              >
+                مسح
+              </button>
+            </div>
           </div>
         )}
 
