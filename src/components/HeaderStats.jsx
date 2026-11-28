@@ -187,7 +187,7 @@ export default function HeaderStats({
           </button>
           <button
             disabled={items.length === 0}
-            onClick={() => exportToCSV(items, scopeContext)
+            onClick={() => exportToCSV(items, scopeContext)}
             className="flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-40 text-white py-2 rounded-xl text-sm font-bold transition"
           >
             <FileText className="w-4 h-4" />
