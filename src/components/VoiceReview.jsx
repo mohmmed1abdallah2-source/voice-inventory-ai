@@ -1,0 +1,120 @@
+import React from "react";
+import { CheckCircle2, AlertTriangle, X, Pencil } from "lucide-react";
+
+const UNITS = ["حبة", "كرتون", "باكت", "شريط", "علبة", "قارورة", "كيس", "جرام", "مل"];
+const FIELDS = [
+  ["item_name", "اسم الصنف"],
+  ["unit", "وحدة القياس"],
+  ["counted_qty", "الكمية الفعلية"],
+  ["purchase_price", "تكلفة الوحدة"],
+  ["sale_price", "سعر البيع"],
+  ["expiry_date", "تاريخ الصلاحية"],
+  ["location", "الموقع"],
+  ["condition_notes", "الحالة والملاحظات"],
+];
+
+function validateAction(action) {
+  if (action.action === "delete_last") return null;
+  if (!String(action.item_name || "").trim()) return "اسم الصنف مطلوب";
+  if (!String(action.unit || "").trim()) return "وحدة القياس مطلوبة";
+  const qty = Number(action.counted_qty);
+  if (!Number.isFinite(qty) || qty < 0) return "الكمية يجب أن تكون رقماً غير سالب";
+  if (action.action === "add" && qty <= 0) return "كمية الإضافة يجب أن تكون أكبر من صفر";
+  for (const field of ["purchase_price", "sale_price"]) {
+    const value = Number(action[field] || 0);
+    if (!Number.isFinite(value) || value < 0) return "الأسعار يجب أن تكون أرقاماً غير سالبة";
+  }
+  const expiry = String(action.expiry_date || "").trim();
+  if (expiry && !/^\d{4}-\d{2}(-\d{2})?$/.test(expiry)) return "تاريخ الصلاحية يجب أن يكون YYYY-MM أو YYYY-MM-DD";
+  if (expiry) {
+    const [year, month, day] = expiry.split("-").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day || 1));
+    if (year < 1900 || month < 1 || month > 12 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || (day && date.getUTCDate() !== day)) {
+      return "تاريخ الصلاحية غير صحيح";
+    }
+  }
+  return null;
+}
+
+export default function VoiceReview({ actions, onChange, onConfirm, onCancel }) {
+  const errors = actions.map(validateAction);
+  const invalidCount = errors.filter(Boolean).length;
+  const actionLabel = (action) => ({
+    add: "إضافة",
+    update: "تعديل",
+    delete: "حذف",
+    delete_last: "تراجع عن آخر صنف",
+  }[action] || "عملية");
+
+  const update = (index, changes) => {
+    onChange(actions.map((action, i) => i === index ? { ...action, ...changes } : action));
+  };
+
+  return (
+    <section className="max-w-4xl mx-auto px-4 pt-4 pb-3" dir="rtl">
+      <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 shadow-sm">
+        <div className="flex items-start gap-3 mb-3">
+          <AlertTriangle className="w-6 h-6 text-amber-700 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <h2 className="font-extrabold text-amber-950">راجع البيانات قبل اعتماد الجرد</h2>
+            <p className="text-sm text-amber-900 mt-1">لم تُحفظ هذه العمليات بعد. صحّح أي اسم أو رقم أو تاريخ غير مؤكد، ثم اعتمدها.</p>
+          </div>
+          <button type="button" onClick={onCancel} className="p-1 rounded-lg hover:bg-amber-100" aria-label="إلغاء المراجعة"><X className="w-5 h-5" /></button>
+        </div>
+
+        <div className="space-y-3">
+          {actions.map((action, index) => (
+            <div key={action.review_id || index} className="bg-white border border-amber-200 rounded-xl p-3">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <span className="text-sm font-bold text-slate-800">الصنف {index + 1}</span>
+                <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-slate-100 text-slate-700">{actionLabel(action.action)}</span>
+              </div>
+              {action.action === "delete_last" ? (
+                <p className="text-sm text-rose-700">سيتم حذف آخر صنف مسجل عند الاعتماد.</p>
+              ) : action.action === "delete" ? (
+                <p className="font-bold text-rose-700">سيتم حذف: {action.item_name || "صنف غير محدد"}</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {FIELDS.map(([field, label]) => (
+                      <label key={field} className="text-xs text-slate-600 flex flex-col gap-1">
+                        <span className="font-semibold">{label}</span>
+                        {field === "unit" ? (
+                          <select value={action.unit || ""} onChange={(e) => update(index, { unit: e.target.value })} className="border rounded-lg px-2.5 py-2 text-sm bg-white">
+                            <option value="">اختر الوحدة</option>
+                            {[...new Set([...(action.unit && !UNITS.includes(action.unit) ? [action.unit] : []), ...UNITS])].map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                          </select>
+                        ) : (
+                          <input
+                            type={["counted_qty", "purchase_price", "sale_price"].includes(field) ? "number" : "text"}
+                            min={["counted_qty", "purchase_price", "sale_price"].includes(field) ? "0" : undefined}
+                            step={["counted_qty", "purchase_price", "sale_price"].includes(field) ? "any" : undefined}
+                            value={action[field] ?? ""}
+                            placeholder={field === "expiry_date" ? "YYYY-MM أو YYYY-MM-DD" : ""}
+                            onChange={(e) => update(index, { [field]: e.target.value })}
+                            className="border rounded-lg px-2.5 py-2 text-sm bg-white min-w-0"
+                          />
+                        )}
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
+              {errors[index] && <p className="mt-2 text-xs font-bold text-rose-700">{errors[index]}</p>}
+            </div>
+          ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2 justify-between items-stretch sm:items-center mt-4">
+          <p className="text-xs text-slate-600">{invalidCount ? `توجد ${invalidCount} عملية تحتاج إلى تصحيح.` : "البيانات مكتملة مبدئياً. راجعها قبل الحفظ."}</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={onCancel} className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm">إلغاء</button>
+            <button type="button" disabled={invalidCount > 0 || actions.length === 0} onClick={onConfirm} className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold text-sm flex items-center justify-center gap-2">
+              <CheckCircle2 className="w-4 h-4" /> اعتماد وحفظ
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
