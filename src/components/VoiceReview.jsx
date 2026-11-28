@@ -40,7 +40,41 @@ function validateAction(action) {
   return null;
 }
 
-export default function VoiceReview({ actions, onChange, onConfirm, onCancel }) {
+function normalizeName(value) {
+  return String(value || "").toLowerCase().replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[\u064B-\u065F\u0670]/g, "").replace(/(^|\s)ال(?=\S)/g, "$1").replace(/\s+/g, " ").trim();
+}
+
+function editDistance(left, right) {
+  const a = normalizeName(left);
+  const b = normalizeName(right);
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    let previous = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const saved = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = saved;
+    }
+  }
+  return row[b.length];
+}
+
+function getNameSuggestions(name, knownItems) {
+  const normalized = normalizeName(name);
+  if (!normalized || normalized.length < 3) return [];
+  const unique = new Map();
+  knownItems.forEach((item) => {
+    const candidateName = String(item.item_name || "").trim();
+    const candidateNorm = normalizeName(candidateName);
+    if (!candidateName || candidateNorm === normalized || unique.has(candidateNorm)) return;
+    const similarity = 1 - editDistance(normalized, candidateNorm) / Math.max(normalized.length, candidateNorm.length, 1);
+    if (similarity >= 0.48) unique.set(candidateNorm, { ...item, similarity });
+  });
+  return [...unique.values()].sort((a, b) => b.similarity - a.similarity).slice(0, 3);
+}
+
+export default function VoiceReview({ actions, onChange, onConfirm, onCancel, knownItems = [] }) {
   const errors = actions.map(validateAction);
   const invalidCount = errors.filter(Boolean).length;
   const actionLabel = (action) => ({
@@ -67,7 +101,9 @@ export default function VoiceReview({ actions, onChange, onConfirm, onCancel }) 
         </div>
 
         <div className="space-y-3">
-          {actions.map((action, index) => (
+          {actions.map((action, index) => {
+            const suggestions = getNameSuggestions(action.item_name, knownItems);
+            return (
             <div key={action.review_id || index} className="bg-white border border-amber-200 rounded-xl p-3">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <span className="text-sm font-bold text-slate-800">الصنف {index + 1}</span>
@@ -99,6 +135,16 @@ export default function VoiceReview({ actions, onChange, onConfirm, onCancel }) 
                             className="border rounded-lg px-2.5 py-2 text-sm bg-white min-w-0"
                           />
                         )}
+                        {field === "item_name" && suggestions.length > 0 && (
+                          <span className="flex flex-wrap gap-1 mt-1">
+                            <span className="w-full text-[10px] text-amber-700">هل تقصد أحد هذه الأصناف؟</span>
+                            {suggestions.map((suggestion) => (
+                              <button key={suggestion.id || suggestion.item_name} type="button" onClick={() => update(index, { item_name: suggestion.item_name, unit: suggestion.unit || action.unit })} className="text-[11px] rounded-full border border-blue-200 bg-blue-50 text-blue-800 px-2 py-1">
+                                {suggestion.item_name}{suggestion.unit ? ` · ${suggestion.unit}` : ""}
+                              </button>
+                            ))}
+                          </span>
+                        )}
                       </label>
                     ))}
                   </div>
@@ -106,7 +152,8 @@ export default function VoiceReview({ actions, onChange, onConfirm, onCancel }) 
               )}
               {errors[index] && <p className="mt-2 text-xs font-bold text-rose-700">{errors[index]}</p>}
             </div>
-          ))}
+          );
+          })}
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2 justify-between items-stretch sm:items-center mt-4">
