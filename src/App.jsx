@@ -404,10 +404,10 @@ export default function App() {
     <div className="min-h-screen bg-slate-50">
       <HeaderStats
         items={items}
+        catalog={catalog}
         catalogCount={catalog.length}
         scopeContext={scopeContext}
         onScopeContextChange={setScopeContext}
-        catalogCount={catalog.length}
         onImportCatalog={handleImportCatalog}
         onClearCatalog={handleClearCatalog}
         onClearAll={handleClearAll}
