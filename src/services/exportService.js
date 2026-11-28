@@ -331,16 +331,6 @@ export async function exportToPharmacyExcel(items, scopeContext = "") {
   triggerDownload(blob, `كشف_الجرد_الفعلي_للصيدلية_${getTimestampName()}.xlsx`);
 }
 
-export function exportToCSV(items, scopeContext = "") {
-  const { rows, summary } = buildRowsAndTotals(items, scopeContext);
-  const worksheet = XLSX.utils.json_to_sheet(appendTotalRow(rows, summary));
-  const csvOutput = XLSX.utils.sheet_to_csv(worksheet);
-  const blob = new Blob(["\\uFEFF" + csvOutput], {
-    type: "text/csv;charset=utf-8;",
-  });
-  triggerDownload(blob, `${getTimestampName()}.csv`);
-}
-
 function triggerDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
