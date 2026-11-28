@@ -47,7 +47,7 @@ function getTimestampName() {
   return `stocktake_${now.toISOString().slice(0, 10)}_${now.getHours()}-${now.getMinutes()}`;
 }
 
-export function exportToJSON(items, scopeContext = "") {
+export function exportToJSON(items, scopeContext = "", filename = null) {
   const { rows, summary } = buildRowsAndTotals(items, scopeContext);
   const payload = {
     exported_at: new Date().toISOString(),
@@ -58,7 +58,7 @@ export function exportToJSON(items, scopeContext = "") {
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: "application/json;charset=utf-8",
   });
-  triggerDownload(blob, `${getTimestampName()}.json`);
+  triggerDownload(blob, `${filename || getTimestampName()}.json`);
 }
 
 function appendTotalRow(rows, summary) {
