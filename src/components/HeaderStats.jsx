@@ -92,7 +92,7 @@ export default function HeaderStats({
               <button
                 onClick={onClearAll}
                 className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
-                title="تصفير الجرد"
+                title="مسح جدول الجرد الحالي"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -116,13 +116,13 @@ export default function HeaderStats({
           <div className="mb-2.5 px-3 py-1.5 bg-indigo-50/70 border border-indigo-100 rounded-xl flex items-center justify-between text-xs text-indigo-800">
             <span className="flex items-center gap-1.5 font-medium">
               <Database className="w-3.5 h-3.5" />
-              القائمة المرجعية: <strong>{catalogCount}</strong> صنف
+              الأصناف المسعّرة المحفوظة: <strong>{catalogCount}</strong> صنف
             </span>
             <button
               onClick={onClearCatalog}
               className="text-indigo-600 hover:underline font-bold"
             >
-              إزالة القائمة
+              مسح الكتالوج
             </button>
           </div>
         )}
