@@ -299,9 +299,9 @@ export async function exportToPharmacyExcel(items, scopeContext = "") {
   summary.getCell("B5").value = "عدد الأصناف المسجلة في الجرد";
   summary.getCell("C5").value = { formula: "COUNTA('كشف الجرد الفعلي'!B7:B56)" };
   summary.getCell("B6").value = "إجمالي الكميات الفعلية المعدودة";
-  summary.getCell("C6").value = "='كشف الجرد الفعلي'!F57";
+  summary.getCell("C6").value = { formula: "'كشف الجرد الفعلي'!F57" };
   summary.getCell("B7").value = "إجمالي قيمة المخزون الفعلي";
-  summary.getCell("C7").value = "='كشف الجرد الفعلي'!H57";
+  summary.getCell("C7").value = { formula: "'كشف الجرد الفعلي'!H57" };
   summary.getCell("B8").value = "عدد الأصناف السليمة";
   summary.getCell("C8").value = { formula: 'COUNTIF(\'كشف الجرد الفعلي\'!I7:I56,"سليم")' };
   summary.getCell("B9").value = "عدد الأصناف التالفة / منتهية الصلاحية";
