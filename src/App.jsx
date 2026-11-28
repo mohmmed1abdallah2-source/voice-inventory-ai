@@ -4,11 +4,35 @@ import InventoryTable from "./components/InventoryTable";
 import VoiceControl from "./components/VoiceControl";
 import { parseVoiceCommand } from "./services/geminiService";
 import { parseCatalogFile } from "./services/catalogService";
+import {
+  loadState,
+  saveState,
+  requestPersistentStorage,
+} from "./services/storageService";
 
-const STORAGE_KEY = "stocktake_items_v3";
-const CATALOG_STORAGE_KEY = "stocktake_catalog_v3";
-const SCOPE_STORAGE_KEY = "stocktake_scope_v3";
-const API_KEY_STORAGE = "gemini_api_key_v1";
+const ITEMS_KEY = "stocktake_items_db";
+const CATALOG_KEY = "stocktake_catalog_db";
+const SCOPE_KEY = "stocktake_scope_db";
+const API_KEY = "gemini_api_key_db";
+
+// ترحيل البيانات من مفاتيح localStorage القديمة دون فقدها.
+async function loadWithLegacyKey(newKey, legacyKey, fallback) {
+  const savedValue = await loadState(newKey, null);
+  if (savedValue !== null && savedValue !== undefined) return savedValue;
+
+  try {
+    const legacyValue = localStorage.getItem(legacyKey);
+    if (legacyValue !== null) {
+      const parsedValue = JSON.parse(legacyValue);
+      await saveState(newKey, parsedValue);
+      return parsedValue;
+    }
+  } catch (error) {
+    console.warn(`Could not migrate legacy key: ${legacyKey}`, error);
+  }
+
+  return fallback;
+}
 
 function speakConfirmation(text) {
   if ("speechSynthesis" in window) {
@@ -21,37 +45,68 @@ function speakConfirmation(text) {
 }
 
 export default function App() {
-  const [items, setItems] = useState(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return saved ? JSON.parse(saved) : [];
-  });
-
-  const [catalog, setCatalog] = useState(() => {
-    const saved = localStorage.getItem(CATALOG_STORAGE_KEY);
-    return saved ? JSON.parse(saved) : [];
-  });
-
-  const [scopeContext, setScopeContext] = useState(
-    () => localStorage.getItem(SCOPE_STORAGE_KEY) || ""
-  );
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem(API_KEY_STORAGE) || "");
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [items, setItems] = useState([]);
+  const [catalog, setCatalog] = useState([]);
+  const [scopeContext, setScopeContext] = useState("");
+  const [apiKey, setApiKey] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
 
+  // استرجاع البيانات قبل السماح بتشغيل عمليات الحفظ.
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-  }, [items]);
+    let isMounted = true;
+
+    async function initData() {
+      try {
+        const persistent = await requestPersistentStorage();
+        if (!persistent) {
+          console.warn("المتصفح لم يمنح التخزين الدائم؛ ستظل البيانات محفوظة محلياً لكن قد تخضع لسياسة المتصفح.");
+        }
+
+        const [savedItems, savedCatalog, savedScope, savedKey] = await Promise.all([
+          loadWithLegacyKey(ITEMS_KEY, "stocktake_items_v3", []),
+          loadWithLegacyKey(CATALOG_KEY, "stocktake_catalog_v3", []),
+          loadWithLegacyKey(SCOPE_KEY, "stocktake_scope_v3", ""),
+          loadWithLegacyKey(API_KEY, "gemini_api_key_v1", ""),
+        ]);
+
+        if (!isMounted) return;
+        setItems(Array.isArray(savedItems) ? savedItems : []);
+        setCatalog(Array.isArray(savedCatalog) ? savedCatalog : []);
+        setScopeContext(typeof savedScope === "string" ? savedScope : "");
+        setApiKey(typeof savedKey === "string" ? savedKey : "");
+      } catch (error) {
+        console.error("Failed to restore application data:", error);
+        if (isMounted) {
+          alert("تعذر استعادة بعض البيانات المحفوظة. تحقق من مساحة التخزين وإعدادات المتصفح.");
+        }
+      } finally {
+        if (isMounted) setIsLoaded(true);
+      }
+    }
+
+    initData();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // لا يبدأ الحفظ إلا بعد اكتمال استرجاع البيانات.
+  useEffect(() => {
+    if (isLoaded) saveState(ITEMS_KEY, items).catch((error) => console.error(error));
+  }, [items, isLoaded]);
 
   useEffect(() => {
-    localStorage.setItem(CATALOG_STORAGE_KEY, JSON.stringify(catalog));
-  }, [catalog]);
+    if (isLoaded) saveState(CATALOG_KEY, catalog).catch((error) => console.error(error));
+  }, [catalog, isLoaded]);
 
   useEffect(() => {
-    localStorage.setItem(SCOPE_STORAGE_KEY, scopeContext);
-  }, [scopeContext]);
+    if (isLoaded) saveState(SCOPE_KEY, scopeContext).catch((error) => console.error(error));
+  }, [scopeContext, isLoaded]);
 
   const handleSaveApiKey = (key) => {
     setApiKey(key);
-    localStorage.setItem(API_KEY_STORAGE, key);
+    saveState(API_KEY, key).catch((error) => console.error(error));
   };
 
   const handleImportCatalog = async (file) => {
@@ -62,7 +117,7 @@ export default function App() {
         return;
       }
       setCatalog(imported);
-      alert(`تم استيراد ${imported.length} صنف إلى القائمة المرجعية.`);
+      alert(`تم استيراد وحفظ ${imported.length} صنف بشكل دائم.`);
     } catch (err) {
       alert(err.message);
     }
@@ -199,6 +254,14 @@ export default function App() {
       setItems([]);
     }
   };
+
+  if (!isLoaded) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-slate-500 font-bold">
+        جاري استعادة بيانات الجرد المحفوظة...
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50">
