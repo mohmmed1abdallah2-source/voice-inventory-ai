@@ -124,6 +124,55 @@ export default function App() {
     setApiKey(key);
     saveState(API_KEY, key).catch((error) => console.error(error));
   };
+ 
+  // حفظ أي صنف مسعّر في القائمة المرجعية ودمج الأسعار دون استبدال سعر محفوظ بقيمة صفرية.
+  const upsertPricedItemsToCatalog = useCallback((entries) => {
+    const pricedEntries = entries.filter(
+      (entry) =>
+        String(entry.item_name || "").trim() &&
+        (Number(entry.purchase_price) > 0 || Number(entry.sale_price) > 0)
+    );
+    if (pricedEntries.length === 0) return;
+
+    setCatalog((previousCatalog) => {
+      const mergedCatalog = [...previousCatalog];
+      pricedEntries.forEach((entry) => {
+        const normalizedName = normalizeArabicText(entry.item_name);
+        const normalizedUnit = normalizeArabicText(entry.unit || "حبة");
+        const index = mergedCatalog.findIndex(
+          (candidate) =>
+            normalizeArabicText(candidate.item_name) === normalizedName &&
+            normalizeArabicText(candidate.unit || "حبة") === normalizedUnit
+        );
+        const purchasePrice = Number(entry.purchase_price || 0);
+        const salePrice = Number(entry.sale_price || 0);
+
+        if (index >= 0) {
+          const existing = mergedCatalog[index];
+          mergedCatalog[index] = {
+            ...existing,
+            item_name: String(entry.item_name).trim(),
+            unit: String(entry.unit || existing.unit || "حبة").trim(),
+            purchase_price:
+              purchasePrice > 0 ? purchasePrice : Number(existing.purchase_price || 0),
+            sale_price: salePrice > 0 ? salePrice : Number(existing.sale_price || 0),
+            expiry_date:
+              String(entry.expiry_date || "").trim() || existing.expiry_date || "",
+          };
+        } else {
+          mergedCatalog.unshift({
+            id: crypto.randomUUID(),
+            item_name: String(entry.item_name).trim(),
+            unit: String(entry.unit || "حبة").trim(),
+            purchase_price: purchasePrice,
+            sale_price: salePrice,
+            expiry_date: String(entry.expiry_date || "").trim(),
+          });
+        }
+      });
+      return mergedCatalog;
+    });
+  }, []);
 
   const handleImportCatalog = async (file) => {
     try {
@@ -132,8 +181,28 @@ export default function App() {
         alert("لم يتم العثور على أصناف صالحة في الملف.");
         return;
       }
-      setCatalog(imported);
-      alert(`تم استيراد وحفظ ${imported.length} صنف بشكل دائم.`);
+      setCatalog((previousCatalog) => {
+        const merged = [...previousCatalog];
+        imported.forEach((entry) => {
+          const exists = merged.some(
+            (candidate) =>
+              normalizeArabicText(candidate.item_name) === normalizeArabicText(entry.item_name) &&
+              normalizeArabicText(candidate.unit || "حبة") === normalizeArabicText(entry.unit || "حبة")
+          );
+          if (exists) {
+            const index = merged.findIndex(
+              (candidate) =>
+                normalizeArabicText(candidate.item_name) === normalizeArabicText(entry.item_name) &&
+                normalizeArabicText(candidate.unit || "حبة") === normalizeArabicText(entry.unit || "حبة")
+            );
+            merged[index] = { ...merged[index], ...entry, id: merged[index].id || entry.id };
+          } else {
+            merged.push(entry);
+          }
+        });
+        return merged;
+      });
+      alert(`تم استيراد ودمج ${imported.length} صنف في القائمة المرجعية.`);
     } catch (err) {
       alert(err.message);
     }
@@ -168,6 +237,39 @@ export default function App() {
           scopeContext,
           items
         );
+
+        // جهّز الأصناف المسعّرة خارج محدث الحالة لتجنب الآثار الجانبية داخل setItems.
+        const newlyPriced = actions
+          .filter((action) => action.action === "add" || action.action === "update")
+          .map((action) => {
+            const matched = findCatalogMatch(action.item_name, action.unit);
+            const itemName = matched
+              ? matched.item_name
+              : String(action.item_name || "").trim();
+            const unit = String(action.unit || matched?.unit || "حبة").trim();
+            const purchasePrice =
+              Number(action.purchase_price) > 0
+                ? Number(action.purchase_price)
+                : Number(matched?.purchase_price || 0);
+            const salePrice =
+              Number(action.sale_price) > 0
+                ? Number(action.sale_price)
+                : Number(matched?.sale_price || 0);
+            return {
+              item_name: itemName,
+              unit,
+              purchase_price: purchasePrice,
+              sale_price: salePrice,
+              expiry_date:
+                String(action.expiry_date || "").trim() || matched?.expiry_date || "",
+            };
+          })
+          .filter((entry) => entry.item_name &&
+            (entry.purchase_price > 0 || entry.sale_price > 0));
+
+        if (newlyPriced.length > 0) {
+          upsertPricedItemsToCatalog(newlyPriced);
+        }
 
         setItems((prevItems) => {
           let updated = [...prevItems];
@@ -256,16 +358,27 @@ export default function App() {
         setIsProcessing(false);
       }
     },
-    [apiKey, catalog, scopeContext, items]
+    [apiKey, catalog, scopeContext, items, upsertPricedItemsToCatalog]
   );
 
   const handleUpdateItem = (id, changes) => {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? { ...item, ...changes, updated_at: new Date().toISOString() }
-          : item
-      )
+    const currentItem = items.find((item) => item.id === id);
+    if (!currentItem) return;
+    const updatedItem = {
+      ...currentItem,
+      ...changes,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (
+      Number(updatedItem.purchase_price) > 0 ||
+      Number(updatedItem.sale_price) > 0
+    ) {
+      upsertPricedItemsToCatalog([updatedItem]);
+    }
+
+    setItems((previousItems) =>
+      previousItems.map((item) => (item.id === id ? updatedItem : item))
     );
   };
 
@@ -291,6 +404,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-50">
       <HeaderStats
         items={items}
+        catalogCount={catalog.length}
         scopeContext={scopeContext}
         onScopeContextChange={setScopeContext}
         catalogCount={catalog.length}
