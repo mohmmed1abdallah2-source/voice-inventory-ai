@@ -248,7 +248,12 @@ export default function App() {
           review_id: `${Date.now()}-${index}`,
         }));
         setPendingActions(drafts);
-        speakConfirmation("تم تحليل الكلام. راجع بيانات الأصناف قبل اعتماد الحفظ.");
+        const spokenItems = drafts
+          .filter((action) => ["add", "update"].includes(action.action))
+          .slice(0, 3)
+          .map((action) => `${action.item_name || "اسم غير واضح"}، الكمية ${action.counted_qty ?? "غير محددة"}، تكلفة الوحدة ${action.purchase_price ?? "غير محددة"}، الصلاحية ${action.expiry_date || "غير محددة"}`)
+          .join(". ");
+        speakConfirmation(`تم تحليل الكلام. راجع البيانات قبل الحفظ. ${spokenItems}${drafts.length > 3 ? ". راجع بقية الأصناف على الشاشة" : ""}`);
       } catch (error) {
         alert(error.message);
       } finally {
@@ -423,6 +428,7 @@ export default function App() {
           onChange={setPendingActions}
           onConfirm={handleConfirmReview}
           onCancel={() => setPendingActions([])}
+          knownItems={[...catalog, ...items]}
         />
       )}
       <InventoryTable
