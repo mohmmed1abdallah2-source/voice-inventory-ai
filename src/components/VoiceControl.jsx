@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Mic, Square, Loader2, Send, Trash, ChevronRight, ListChecks } from "lucide-react";
+import { Mic, Square, Loader2, Send, Trash, ListChecks } from "lucide-react";
 
 const GUIDED_FIELDS = [
   { key: "item_name", label: "اسم الصنف", prompt: "اذكر اسم الصنف الدوائي أو التجاري" },
