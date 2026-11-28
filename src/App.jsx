@@ -15,23 +15,18 @@ const CATALOG_KEY = "stocktake_catalog_db";
 const SCOPE_KEY = "stocktake_scope_db";
 const API_KEY = "gemini_api_key_db";
 
-// ترحيل البيانات من مفاتيح localStorage القديمة دون فقدها.
-async function loadWithLegacyKey(newKey, legacyKey, fallback) {
-  const savedValue = await loadState(newKey, null);
-  if (savedValue !== null && savedValue !== undefined) return savedValue;
-
-  try {
-    const legacyValue = localStorage.getItem(legacyKey);
-    if (legacyValue !== null) {
-      const parsedValue = JSON.parse(legacyValue);
-      await saveState(newKey, parsedValue);
-      return parsedValue;
-    }
-  } catch (error) {
-    console.warn(`Could not migrate legacy key: ${legacyKey}`, error);
-  }
-
-  return fallback;
+// تطبيع النص العربي لتوحيد الحروف وإزالة التشكيل والتعريف والمسافات الزائدة.
+function normalizeArabicText(text) {
+  return String(text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/(^|\s)ال(?=\S)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function speakConfirmation(text) {
@@ -52,7 +47,29 @@ export default function App() {
   const [apiKey, setApiKey] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // استرجاع البيانات قبل السماح بتشغيل عمليات الحفظ.
+  // ترحيل البيانات من مفاتيح localStorage القديمة دون فقدها.
+  async function loadWithLegacyKey(newKey, legacyKey, fallback) {
+    const savedValue = await loadState(newKey, null);
+    if (savedValue !== null && savedValue !== undefined) return savedValue;
+
+    try {
+      const legacyValue = localStorage.getItem(legacyKey);
+      if (legacyValue !== null) {
+        const parsedValue = JSON.parse(legacyValue);
+        try {
+          await saveState(newKey, parsedValue);
+        } catch (error) {
+          console.warn(`تعذر ترحيل المفتاح القديم ${legacyKey} إلى IndexedDB؛ سيتم استخدام النسخة القديمة مؤقتاً.`, error);
+        }
+        return parsedValue;
+      }
+    } catch (error) {
+      console.warn(`تعذر قراءة المفتاح القديم: ${legacyKey}`, error);
+    }
+
+    return fallback;
+  }
+
   useEffect(() => {
     let isMounted = true;
 
@@ -60,7 +77,7 @@ export default function App() {
       try {
         const persistent = await requestPersistentStorage();
         if (!persistent) {
-          console.warn("المتصفح لم يمنح التخزين الدائم؛ ستظل البيانات محفوظة محلياً لكن قد تخضع لسياسة المتصفح.");
+          console.warn("المتصفح لم يمنح التخزين الدائم؛ قد تخضع البيانات لسياسة المتصفح.");
         }
 
         const [savedItems, savedCatalog, savedScope, savedKey] = await Promise.all([
@@ -91,7 +108,6 @@ export default function App() {
     };
   }, []);
 
-  // لا يبدأ الحفظ إلا بعد اكتمال استرجاع البيانات.
   useEffect(() => {
     if (isLoaded) saveState(ITEMS_KEY, items).catch((error) => console.error(error));
   }, [items, isLoaded]);
@@ -130,14 +146,14 @@ export default function App() {
   };
 
   const findCatalogMatch = (name, unit) => {
-    const cleanName = name.trim().toLowerCase();
-    const cleanUnit = (unit || "").trim().toLowerCase();
+    const normName = normalizeArabicText(name);
+    const normUnit = normalizeArabicText(unit);
     return (
       catalog.find(
         (c) =>
-          c.item_name.trim().toLowerCase() === cleanName &&
-          (!cleanUnit || c.unit.trim().toLowerCase() === cleanUnit)
-      ) || catalog.find((c) => c.item_name.trim().toLowerCase() === cleanName)
+          normalizeArabicText(c.item_name) === normName &&
+          (!normUnit || normalizeArabicText(c.unit) === normUnit)
+      ) || catalog.find((c) => normalizeArabicText(c.item_name) === normName)
     );
   };
 
@@ -149,7 +165,8 @@ export default function App() {
           spokenText,
           apiKey,
           catalog,
-          scopeContext
+          scopeContext,
+          items
         );
 
         setItems((prevItems) => {
@@ -164,8 +181,8 @@ export default function App() {
             const matchedCatalog = findCatalogMatch(act.item_name, act.unit);
             const resolvedName = matchedCatalog
               ? matchedCatalog.item_name
-              : act.item_name;
-            const resolvedUnit = act.unit || matchedCatalog?.unit || "حبة";
+              : String(act.item_name || "").trim();
+            const resolvedUnit = String(act.unit || matchedCatalog?.unit || "حبة").trim();
             const qty = Number(act.counted_qty ?? act.quantity ?? 0);
             const pPrice =
               Number(act.purchase_price) > 0
@@ -176,12 +193,16 @@ export default function App() {
                 ? Number(act.sale_price)
                 : Number(matchedCatalog?.sale_price || 0);
             const expiryDate =
-              (act.expiry_date || "").trim() || matchedCatalog?.expiry_date || "";
+              String(act.expiry_date || "").trim() || matchedCatalog?.expiry_date || "";
 
+            const normResolvedName = normalizeArabicText(resolvedName);
+            const normResolvedUnit = normalizeArabicText(resolvedUnit);
+
+            // المطابقة بالتطبيع تمنع تكرار الاسم بسبب اختلافات الكتابة العربية الشائعة.
             const existingIndex = updated.findIndex(
-              (i) =>
-                i.item_name.trim() === resolvedName.trim() &&
-                i.unit.trim() === resolvedUnit.trim()
+              (item) =>
+                normalizeArabicText(item.item_name) === normResolvedName &&
+                normalizeArabicText(item.unit) === normResolvedUnit
             );
 
             if (act.action === "delete" && existingIndex !== -1) {
@@ -197,15 +218,18 @@ export default function App() {
               };
             } else if (act.action === "add") {
               if (existingIndex !== -1) {
-                updated[existingIndex] = {
-                  ...updated[existingIndex],
-                  counted_qty: Number(updated[existingIndex].counted_qty || 0) + qty,
-                  purchase_price: pPrice || updated[existingIndex].purchase_price,
-                  sale_price: sPrice || updated[existingIndex].sale_price,
-                  expiry_date: expiryDate || updated[existingIndex].expiry_date,
+                const existingItem = updated[existingIndex];
+                const mergedItem = {
+                  ...existingItem,
+                  counted_qty: Number(existingItem.counted_qty || 0) + qty,
+                  purchase_price: pPrice || existingItem.purchase_price,
+                  sale_price: sPrice || existingItem.sale_price,
+                  expiry_date: expiryDate || existingItem.expiry_date,
                   updated_at: new Date().toISOString(),
                 };
-              } else {
+                updated.splice(existingIndex, 1);
+                updated.unshift(mergedItem);
+              } else if (normResolvedName) {
                 updated.unshift({
                   id: crypto.randomUUID(),
                   item_name: resolvedName,
@@ -232,7 +256,7 @@ export default function App() {
         setIsProcessing(false);
       }
     },
-    [apiKey, catalog, scopeContext]
+    [apiKey, catalog, scopeContext, items]
   );
 
   const handleUpdateItem = (id, changes) => {
