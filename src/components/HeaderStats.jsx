@@ -9,7 +9,7 @@ import {
   Database,
   ClipboardList,
 } from "lucide-react";
-import { exportToExcel, exportToCSV, exportToJSON } from "../services/exportService";
+import { exportToExcel, exportToCSV, exportToJSON, exportToPharmacyExcel } from "../services/exportService";
 
 export default function HeaderStats({
   items,
@@ -162,7 +162,7 @@ export default function HeaderStats({
         </div>
 
         {/* أزرار التصدير */}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
             disabled={items.length === 0}
             onClick={() => exportToExcel(items, scopeContext)}
@@ -173,7 +173,21 @@ export default function HeaderStats({
           </button>
           <button
             disabled={items.length === 0}
-            onClick={() => exportToCSV(items, scopeContext)}
+            onClick={async () => {
+              try {
+                await exportToPharmacyExcel(items, scopeContext);
+              } catch (error) {
+                alert(error.message || "تعذر إنشاء كشف الصيدلية.");
+              }
+            }}
+            className="flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white py-2 rounded-xl text-sm font-bold transition"
+          >
+            <ClipboardList className="w-4 h-4" />
+            كشف الصيدلية
+          </button>
+          <button
+            disabled={items.length === 0}
+            onClick={() => exportToCSV(items, scopeContext)
             className="flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-40 text-white py-2 rounded-xl text-sm font-bold transition"
           >
             <FileText className="w-4 h-4" />
