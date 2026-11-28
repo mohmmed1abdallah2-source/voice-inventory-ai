@@ -17,9 +17,13 @@ function validateAction(action) {
   if (action.action === "delete_last") return null;
   if (!String(action.item_name || "").trim()) return "اسم الصنف مطلوب";
   if (!String(action.unit || "").trim()) return "وحدة القياس مطلوبة";
+  const hasQty = action.counted_qty !== null && action.counted_qty !== undefined && action.counted_qty !== "";
   const qty = Number(action.counted_qty);
-  if (!Number.isFinite(qty) || qty < 0) return "الكمية يجب أن تكون رقماً غير سالب";
-  if (action.action === "add" && qty <= 0) return "كمية الإضافة يجب أن تكون أكبر من صفر";
+  if (hasQty && (!Number.isFinite(qty) || qty < 0)) return "الكمية يجب أن تكون رقماً غير سالب";
+  if (action.action === "add" && (!hasQty || qty <= 0)) return "كمية الإضافة يجب أن تكون أكبر من صفر";
+  if (action.action === "update" && !hasQty &&
+      !action.purchase_price && !action.sale_price && !action.expiry_date &&
+      !action.location && !action.condition_notes) return "أدخل الحقل الذي تريد تعديله على الأقل";
   for (const field of ["purchase_price", "sale_price"]) {
     const value = Number(action[field] || 0);
     if (!Number.isFinite(value) || value < 0) return "الأسعار يجب أن تكون أرقاماً غير سالبة";
